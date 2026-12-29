@@ -1,464 +1,281 @@
-const BUILTIN_NODES = [
-  "https://ghfast.top/",
-  "https://proxy.gitwarp.top/",
-  "https://gh-al.gitwarp.top/",
-  "https://gh-proxy.org/",
-  "https://gh-proxy.com/",
-  "https://v4.gh-proxy.org/",
-  "https://v6.gh-proxy.org/",
-  "https://axisnow.gh-proxy.org/",
-  "https://cdn.gh-proxy.org/",
-  "https://git.yylx.win/",
-  "https://fastgit.cc/",
-  "https://ghproxy.felicity.land/"
+(function () {
+var BUILTIN_NODES = [
+  "https://ghfast.top/", "https://proxy.gitwarp.top/", "https://gh-al.gitwarp.top/",
+  "https://gh-proxy.org/", "https://gh-proxy.com/", "https://v4.gh-proxy.org/",
+  "https://v6.gh-proxy.org/", "https://axisnow.gh-proxy.org/", "https://cdn.gh-proxy.org/",
+  "https://git.yylx.win/", "https://fastgit.cc/", "https://ghproxy.felicity.land/"
 ];
+var ALLOWED_HOSTS = ["github.com","www.github.com","raw.githubusercontent.com","gist.github.com","gist.githubusercontent.com","codeload.github.com","objects.githubusercontent.com","release-assets.githubusercontent.com","gitlab.com"];
+var TEST_TIMEOUT = 8000, COUNTDOWN_SECONDS = 3;
+var STORE_SELECTED = "ghacc.selected", STORE_AUTOPICK = "ghacc.autopick", STORE_CUSTOM = "ghacc.customNodes", THEME_KEY = "ghjs-theme";
+function $(id) { return document.getElementById(id); }
+var input = $("ghUrl"), clearBtn = $("clearBtn"), inputBox = $("inputBox"), goBtn = $("goBtn"),
+  grid = $("nodeGrid"), testBtn = $("testBtn"), testBtnText = $("testBtnText"),
+  testSummary = $("testSummary"), autoPick = $("autoPick"), addBtn = $("addBtn"),
+  addRow = $("addRow"), addInput = $("addInput"), addConfirm = $("addConfirm"), addCancel = $("addCancel"),
+  resultPanel = $("result"), finalLink = $("finalLink"), resultTip = $("resultTip"), copyBtn = $("copyBtn"),
+  copyArea = $("copyArea"), countBar = $("countBar"), countText = $("countText"),
+  cancelBtn = $("cancelBtn"), jumpNowBtn = $("jumpNowBtn"), toast = $("toast"),
+  statusLine = $("statusLine"), themeBtn = $("themeBtn");
+var cards = {}; // url -> {el,dot,lat}
+var customNodes = loadCustomNodes();
+var selected = null;
+try { selected = localStorage.getItem(STORE_SELECTED); } catch (e) {}
+if (!selected || indexOfArr(allNodes(), selected) < 0) selected = null;
+var testing = false, countdownTimer = null, countdownLink = null, toastTimer = null;
 
-const ALLOWED_HOSTS = new Set([
-  "github.com",
-  "www.github.com",
-  "raw.githubusercontent.com",
-  "gist.github.com",
-  "gist.githubusercontent.com",
-  "codeload.github.com",
-  "objects.githubusercontent.com",
-  "release-assets.githubusercontent.com",
-  "gitlab.com"
-]);
-
-const TEST_TIMEOUT = 8000;
-const COUNTDOWN_SECONDS = 3;
-const STORE_SELECTED = "ghacc.selected";
-const STORE_AUTOPICK = "ghacc.autopick";
-const STORE_CUSTOM = "ghacc.customNodes";
-
-const $ = (id) => document.getElementById(id);
-
-const input = $("ghUrl");
-const clearBtn = $("clearBtn");
-const inputBox = $("inputBox");
-const goBtn = $("goBtn");
-const grid = $("nodeGrid");
-const testBtn = $("testBtn");
-const testBtnText = $("testBtnText");
-const testIcon = $("testIcon");
-const testSummary = $("testSummary");
-const autoPick = $("autoPick");
-const addBtn = $("addBtn");
-const addRow = $("addRow");
-const addInput = $("addInput");
-const addConfirm = $("addConfirm");
-const addCancel = $("addCancel");
-const resultPanel = $("result");
-const finalLink = $("finalLink");
-const resultTip = $("resultTip");
-const copyBtn = $("copyBtn");
-const countBar = $("countBar");
-const countText = $("countText");
-const cancelBtn = $("cancelBtn");
-const jumpNowBtn = $("jumpNowBtn");
-const toast = $("toast");
-
-const cards = new Map();
-let customNodes = loadCustomNodes();
-let selected = localStorage.getItem(STORE_SELECTED) || null;
-if (!allNodes().includes(selected)) selected = null;
-
-let testing = false;
-let countdownTimer = null;
-let countdownLink = null;
-let toastTimer = null;
-
+function indexOfArr(a, v) { for (var i = 0; i < a.length; i++) if (a[i] === v) return i; return -1; }
 function loadCustomNodes() {
   try {
-    const arr = JSON.parse(localStorage.getItem(STORE_CUSTOM) || "[]");
-    if (!Array.isArray(arr)) return [];
-    return arr.filter((u) => typeof u === "string" && /^https?:\/\//i.test(u));
-  } catch {
-    return [];
-  }
+    var arr = JSON.parse(localStorage.getItem(STORE_CUSTOM) || "[]"), out = [], i;
+    if (!arr || typeof arr.length !== "number") return [];
+    for (i = 0; i < arr.length; i++) if (typeof arr[i] === "string" && /^https?:\/\//i.test(arr[i])) out.push(arr[i]);
+    return out;
+  } catch (e) { return []; }
 }
-
-function saveCustomNodes() {
-  localStorage.setItem(STORE_CUSTOM, JSON.stringify(customNodes));
-}
-
-function allNodes() {
-  return [...BUILTIN_NODES, ...customNodes];
-}
-
-function hostOf(url) {
-  try {
-    return new URL(url).hostname;
-  } catch {
-    return url;
-  }
-}
-
+function saveCustomNodes() { try { localStorage.setItem(STORE_CUSTOM, JSON.stringify(customNodes)); } catch (e) {} }
+function allNodes() { return BUILTIN_NODES.concat(customNodes); }
+function hostOf(url) { var m = /^https?:\/\/([^\/:?#]+)/i.exec(url); return m ? m[1] : url; }
 function showToast(msg, type) {
-  toast.textContent = msg;
-  toast.className = "toast" + (type ? " " + type : "");
-  toast.hidden = false;
-  clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => { toast.hidden = true; }, 2600);
+  toast.textContent = msg; toast.className = "toast" + (type ? " " + type : ""); toast.hidden = false;
+  clearTimeout(toastTimer); toastTimer = setTimeout(function () { toast.hidden = true; }, 2600);
 }
-
-function normalizeUrl(raw) {
-  let url = raw.trim();
+function setStatus(msg, type) {
+  if (!msg) { statusLine.hidden = true; return; }
+  statusLine.textContent = msg; statusLine.className = "status-line" + (type ? " " + type : ""); statusLine.hidden = false;
+}
+function parseUrl(raw) {
+  var url = raw.replace(/^\s+|\s+$/g, "");
   if (!url) return null;
   if (!/^https?:\/\//i.test(url)) url = "https://" + url;
-  let u;
-  try {
-    u = new URL(url);
-  } catch {
-    return null;
-  }
-  if (u.protocol !== "https:") return null;
-  if (!ALLOWED_HOSTS.has(u.hostname)) return null;
+  var m = /^(https?):\/\/([^\/:?#]+)(?::\d+)?(\/[^?#]*)?(\?[^#]*)?(#.*)?$/i.exec(url);
+  if (!m) return null;
+  return { protocol: m[1].toLowerCase() + ":", hostname: m[2].toLowerCase(), pathname: m[3] || "/", href: url };
+}
+function normalizeUrl(raw) {
+  var u = parseUrl(raw);
+  if (!u || u.protocol !== "https:") return null;
+  if (indexOfArr(ALLOWED_HOSTS, u.hostname) < 0) return null;
   if (!u.pathname || u.pathname === "/") return null;
   return u.href;
 }
-
 function normalizeNodeUrl(raw) {
-  let url = raw.trim();
-  if (!url) return null;
-  if (!/^https?:\/\//i.test(url)) url = "https://" + url;
-  let u;
-  try {
-    u = new URL(url);
-  } catch {
-    return null;
-  }
-  if (u.protocol !== "https:" && u.protocol !== "http:") return null;
-  u.hash = "";
-  return u.href.replace(/\/?$/, "/");
+  var u = parseUrl(raw);
+  if (!u) return null;
+  var href = u.href.split("#")[0];
+  return href.replace(/\/?$/, "/");
 }
-
-function latencyClass(ms) {
-  if (ms <= 300) return "ok";
-  if (ms <= 800) return "good";
-  if (ms <= 1600) return "slow";
-  return "bad";
-}
-
+function latencyClass(ms) { return ms <= 300 ? "ok" : ms <= 800 ? "good" : ms <= 1600 ? "slow" : "bad"; }
 function setCardState(url, state) {
-  const c = cards.get(url);
-  if (!c) return;
-  c.el.className = "node";
-  c.dot.className = "dot";
-  if (state === "testing") {
-    c.dot.classList.add("testing");
-    c.lat.textContent = "...";
-  } else if (state === "idle") {
-    c.lat.textContent = "--";
-  } else if (state === "fail") {
-    c.dot.classList.add("fail");
-    c.lat.textContent = "超时";
-  } else {
-    c.dot.classList.add(latencyClass(state));
-    c.el.classList.add(latencyClass(state));
-    c.lat.textContent = state + "ms";
-  }
-  if (url === selected) c.el.classList.add("selected");
+  var c = cards[url]; if (!c) return;
+  c.el.className = "node"; c.dot.className = "dot";
+  if (state === "testing") { c.dot.className += " testing"; c.lat.textContent = "..."; }
+  else if (state === "idle") { c.lat.textContent = "--"; }
+  else if (state === "fail") { c.dot.className += " fail"; c.lat.textContent = "超时"; }
+  else { c.dot.className += " " + latencyClass(state); c.lat.textContent = state + "ms"; }
+  if (url === selected) c.el.className += " selected";
 }
-
 function refreshSelected() {
-  cards.forEach(({ el }, url) => el.classList.toggle("selected", url === selected));
+  var nodes = allNodes(), i;
+  for (i = 0; i < nodes.length; i++) {
+    var c = cards[nodes[i]]; if (!c) continue;
+    c.el.className = "node" + (nodes[i] === selected ? " selected" : "");
+  }
 }
-
 function selectNode(url) {
   selected = url;
-  localStorage.setItem(STORE_SELECTED, url);
+  try { localStorage.setItem(STORE_SELECTED, url); } catch (e) {}
   refreshSelected();
 }
-
 function renderGrid() {
-  grid.innerHTML = "";
-  cards.clear();
-  allNodes().forEach((url) => {
-    const el = document.createElement("div");
-    el.className = "node";
-    el.tabIndex = 0;
-    el.setAttribute("role", "button");
-    el.dataset.url = url;
-    el.innerHTML =
-      '<span class="dot"></span><span class="node-name"></span><span class="lat">--</span>';
-    el.querySelector(".node-name").textContent = hostOf(url);
-
-    if (!BUILTIN_NODES.includes(url)) {
-      const del = document.createElement("button");
-      del.type = "button";
-      del.className = "node-del";
-      del.title = "删除该线路";
-      del.setAttribute("aria-label", "删除该线路");
-      del.innerHTML =
-        '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>';
-      del.addEventListener("click", (e) => {
-        e.stopPropagation();
-        deleteNode(url);
-      });
+  grid.innerHTML = ""; cards = {};
+  var nodes = allNodes(), i;
+  for (i = 0; i < nodes.length; i++) (function (url) {
+    var el = document.createElement("div");
+    el.className = "node"; el.tabIndex = 0; el.setAttribute("role", "button");
+    var dot = document.createElement("span"); dot.className = "dot";
+    var name = document.createElement("span"); name.className = "node-name"; name.textContent = hostOf(url);
+    var lat = document.createElement("span"); lat.className = "lat"; lat.textContent = "--";
+    el.appendChild(dot); el.appendChild(name); el.appendChild(lat);
+    if (indexOfArr(BUILTIN_NODES, url) < 0) {
+      var del = document.createElement("button");
+      del.type = "button"; del.className = "node-del"; del.title = "删除该线路";
+      del.setAttribute("aria-label", "删除该线路"); del.textContent = "×";
+      del.onclick = function (e) { if (e && e.stopPropagation) e.stopPropagation(); deleteNode(url); };
       el.appendChild(del);
     }
-
-    const activate = () => selectNode(url);
-    el.addEventListener("click", activate);
-    el.addEventListener("keydown", (e) => {
-      if (e.key === "Enter" || e.key === " ") {
-        e.preventDefault();
-        activate();
-      }
-    });
-
+    el.onclick = function () { selectNode(url); };
+    el.onkeydown = function (e) { e = e || window.event; if (e.keyCode === 13 || e.keyCode === 32) { if (e.preventDefault) e.preventDefault(); selectNode(url); } };
     grid.appendChild(el);
-    cards.set(url, { el, dot: el.querySelector(".dot"), lat: el.querySelector(".lat") });
-  });
+    cards[url] = { el: el, dot: dot, lat: lat };
+  })(nodes[i]);
   refreshSelected();
 }
-
 function deleteNode(url) {
   if (testing) return;
-  customNodes = customNodes.filter((u) => u !== url);
-  saveCustomNodes();
-  if (selected === url) {
-    selected = null;
-    localStorage.removeItem(STORE_SELECTED);
-  }
-  renderGrid();
-  showToast("已删除线路 " + hostOf(url), "ok");
+  var out = [], i;
+  for (i = 0; i < customNodes.length; i++) if (customNodes[i] !== url) out.push(customNodes[i]);
+  customNodes = out; saveCustomNodes();
+  if (selected === url) { selected = null; try { localStorage.removeItem(STORE_SELECTED); } catch (e) {} }
+  renderGrid(); showToast("已删除线路 " + hostOf(url), "ok");
 }
-
-async function testNode(url) {
-  const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), TEST_TIMEOUT);
-  const start = performance.now();
-  try {
-    await fetch(url + "?_t=" + Date.now(), {
-      mode: "no-cors",
-      cache: "no-store",
-      signal: ctrl.signal
-    });
-    return Math.max(1, Math.round(performance.now() - start));
-  } catch {
-    return -1;
-  } finally {
-    clearTimeout(timer);
+/* Image probe: onload/onerror both mean server responded; only timeout = unreachable. Via-safe. */
+function testNode(url, cb) {
+  var start = new Date().getTime(), done = false;
+  var img = new Image();
+  var timer = setTimeout(function () { finish(-1); }, TEST_TIMEOUT);
+  function finish(ms) {
+    if (done) return; done = true; clearTimeout(timer);
+    img.onload = null; img.onerror = null;
+    try { img.src = "about:blank"; } catch (e) {}
+    cb(ms);
   }
+  img.onload = function () { finish(Math.max(1, new Date().getTime() - start)); };
+  img.onerror = function () { finish(Math.max(1, new Date().getTime() - start)); };
+  img.src = url + "favicon.ico?_t=" + start;
 }
-
-async function runTest() {
-  if (testing) return;
+function runTest(cb) {
+  if (testing) { if (cb) cb(); return; }
   testing = true;
-  testBtn.disabled = true;
-  addBtn.disabled = true;
-  testBtn.classList.add("loading");
-  testBtnText.textContent = "测速中";
-  testSummary.hidden = true;
-
-  const nodes = allNodes();
-  nodes.forEach((url) => setCardState(url, "testing"));
-
-  const results = new Map();
-  const queue = [...nodes];
-  const worker = async () => {
-    while (queue.length) {
-      const url = queue.shift();
-      const ms = await testNode(url);
-      results.set(url, ms);
-      setCardState(url, ms >= 0 ? ms : "fail");
+  testBtn.disabled = true; addBtn.disabled = true;
+  testBtnText.textContent = "测速中"; testSummary.hidden = true;
+  setStatus("正在测速 12+ 条线路，请稍候…");
+  var nodes = allNodes(), results = {}, queue = nodes.slice(), active = 0, finished = 0, i;
+  for (i = 0; i < nodes.length; i++) setCardState(nodes[i], "testing");
+  function launch() {
+    while (active < 4 && queue.length) {
+      (function (url) {
+        active++;
+        testNode(url, function (ms) {
+          active--; finished++; results[url] = ms;
+          setCardState(url, ms >= 0 ? ms : "fail");
+          if (finished >= nodes.length) finishAll();
+          else launch();
+        });
+      })(queue.shift());
     }
-  };
-  await Promise.all(Array.from({ length: 4 }, worker));
-
-  const sorted = [...nodes].sort((a, b) => {
-    const ma = results.get(a);
-    const mb = results.get(b);
-    if (ma < 0 && mb < 0) return 0;
-    if (ma < 0) return 1;
-    if (mb < 0) return -1;
-    return ma - mb;
-  });
-  sorted.forEach((url) => grid.appendChild(cards.get(url).el));
-
-  const okNodes = sorted.filter((u) => results.get(u) >= 0);
-  const fastest = okNodes[0] || null;
-  testSummary.innerHTML = "";
-  if (okNodes.length) {
-    const strong = document.createElement("strong");
-    strong.textContent = okNodes.length + " 条可用";
-    testSummary.append(
-      "测速完成：",
-      strong,
-      " / " + (nodes.length - okNodes.length) + " 条超时，最快线路 " + hostOf(fastest) + "（" + results.get(fastest) + "ms）"
-    );
-    if (autoPick.checked && fastest) selectNode(fastest);
-  } else {
-    testSummary.textContent = "测速完成：所有线路均超时，请检查网络后重试";
   }
-  testSummary.hidden = false;
-
-  testing = false;
-  testBtn.disabled = false;
-  addBtn.disabled = false;
-  testBtn.classList.remove("loading");
-  testBtnText.textContent = "重新测速";
+  function finishAll() {
+    var sorted = nodes.slice();
+    sorted.sort(function (a, b) {
+      var ma = results[a], mb = results[b];
+      if (ma < 0 && mb < 0) return 0;
+      if (ma < 0) return 1;
+      if (mb < 0) return -1;
+      return ma - mb;
+    });
+    var j, ok = [];
+    for (j = 0; j < sorted.length; j++) { grid.appendChild(cards[sorted[j]].el); if (results[sorted[j]] >= 0) ok.push(sorted[j]); }
+    if (ok.length) {
+      testSummary.textContent = "测速完成：" + ok.length + " 条可用 / " + (nodes.length - ok.length) + " 条超时，最快线路 " + hostOf(ok[0]) + "（" + results[ok[0]] + "ms）";
+      setStatus("测速完成，最快：" + hostOf(ok[0]) + "（" + results[ok[0]] + "ms）", "success");
+      if (autoPick.checked) selectNode(ok[0]);
+    } else {
+      testSummary.textContent = "测速完成：所有线路均超时，请检查网络后重试";
+      setStatus("所有线路均超时，请检查网络后重试", "error");
+    }
+    testSummary.hidden = false;
+    testing = false; testBtn.disabled = false; addBtn.disabled = false;
+    testBtnText.textContent = "重新测速";
+    if (cb) cb();
+  }
+  launch();
 }
-
 function toggleAddRow(show) {
-  addRow.hidden = !show;
-  addBtn.hidden = show;
+  addRow.hidden = !show; addBtn.hidden = show;
   if (show) addInput.focus();
 }
-
-async function addCustomNode() {
-  const normalized = normalizeNodeUrl(addInput.value);
-  if (!normalized) {
-    showToast("请输入有效的线路地址，如 https://example.workers.dev/", "err");
-    addInput.focus();
-    return;
-  }
-  if (allNodes().includes(normalized)) {
-    showToast("该线路已存在", "err");
-    return;
-  }
-  if (location.protocol === "https:" && normalized.startsWith("http:")) {
-    showToast("提示：HTTP 线路在 HTTPS 页面下可能无法测速", "err");
-  }
-  customNodes.push(normalized);
-  saveCustomNodes();
-  addInput.value = "";
-  renderGrid();
-  toggleAddRow(false);
+function addCustomNode() {
+  var normalized = normalizeNodeUrl(addInput.value);
+  if (!normalized) { showToast("请输入有效的线路地址，如 https://example.workers.dev/", "err"); setStatus("线路地址无效，请检查后重试", "error"); addInput.focus(); return; }
+  if (indexOfArr(allNodes(), normalized) >= 0) { showToast("该线路已存在", "err"); return; }
+  if (window.location.protocol === "https:" && normalized.indexOf("http:") === 0) showToast("提示：HTTP 线路在 HTTPS 页面下可能无法测速", "err");
+  customNodes.push(normalized); saveCustomNodes();
+  addInput.value = ""; renderGrid(); toggleAddRow(false);
   showToast("已添加线路 " + hostOf(normalized), "ok");
-
-  testBtn.disabled = true;
-  const ms = await testNode(normalized);
-  setCardState(normalized, ms >= 0 ? ms : "fail");
-  testBtn.disabled = false;
-}
-
-function stopCountdown(msg) {
-  if (countdownTimer) {
-    clearInterval(countdownTimer);
-    countdownTimer = null;
-  }
-  if (msg) {
-    countText.textContent = msg;
-    resultTip.textContent = "已停止自动跳转，可复制链接手动打开";
-  }
-}
-
-function startCountdown(link) {
-  stopCountdown();
-  countdownLink = link;
-  let remain = COUNTDOWN_SECONDS;
-  countText.textContent = remain + " 秒后自动跳转";
-  countBar.classList.remove("run");
-  countBar.style.transitionDuration = "0s";
-  countBar.style.width = "100%";
-  requestAnimationFrame(() => {
-    requestAnimationFrame(() => {
-      countBar.classList.add("run");
-      countBar.style.transitionDuration = remain + "s";
-      countBar.style.width = "0%";
-    });
+  testBtn.disabled = true; setCardState(normalized, "testing");
+  testNode(normalized, function (ms) {
+    setCardState(normalized, ms >= 0 ? ms : "fail");
+    testBtn.disabled = false;
   });
-  countdownTimer = setInterval(() => {
+}
+function stopCountdown(msg) {
+  if (countdownTimer) { clearInterval(countdownTimer); countdownTimer = null; }
+  if (msg) { countText.textContent = msg; resultTip.textContent = "已停止自动跳转，可复制链接手动打开"; }
+}
+function startCountdown(link) {
+  stopCountdown(); countdownLink = link;
+  var remain = COUNTDOWN_SECONDS;
+  countText.textContent = remain + " 秒后自动跳转";
+  countBar.className = ""; countBar.style.transitionDuration = "0s"; countBar.style.width = "100%";
+  setTimeout(function () {
+    countBar.className = "run"; countBar.style.transitionDuration = remain + "s"; countBar.style.width = "0%";
+  }, 50);
+  countdownTimer = setInterval(function () {
     remain--;
-    if (remain <= 0) {
-      stopCountdown();
-      window.location.href = countdownLink;
-    } else {
-      countText.textContent = remain + " 秒后自动跳转";
-    }
+    if (remain <= 0) { stopCountdown(); window.location.href = countdownLink; }
+    else countText.textContent = remain + " 秒后自动跳转";
   }, 1000);
 }
-
 function generate() {
-  const url = normalizeUrl(input.value);
+  var url = normalizeUrl(input.value);
   if (!url) {
-    inputBox.classList.add("error");
-    setTimeout(() => inputBox.classList.remove("error"), 500);
+    inputBox.className = "input-box error";
+    setTimeout(function () { inputBox.className = "input-box"; }, 500);
     showToast("请输入有效的 GitHub 文件链接", "err");
-    input.focus();
-    return;
+    setStatus("链接无效：需要 https 且为 GitHub 等白名单域名", "error");
+    input.focus(); return;
   }
   if (!selected) {
     showToast("请先选择一条加速线路，正在为您自动测速", "err");
-    runTest().then(() => {
-      if (selected) generate();
-    });
+    runTest(function () { if (selected) generate(); });
     return;
   }
-  const link = selected.replace(/\/?$/, "/") + url;
+  var link = selected.replace(/\/?$/, "/") + url;
   finalLink.textContent = link;
   resultTip.textContent = "若浏览器未自动跳转，请复制链接手动打开";
-  resultPanel.hidden = false;
+  resultPanel.hidden = false; copyArea.hidden = true;
+  setStatus("加速链接已生成（线路 " + hostOf(selected) + "）", "success");
   startCountdown(link);
-  resultPanel.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  if (resultPanel.scrollIntoView) resultPanel.scrollIntoView();
 }
-
-async function copyLink() {
-  const text = finalLink.textContent;
+function copyLink() {
+  var text = finalLink.textContent;
   if (!text) return;
-  try {
-    await navigator.clipboard.writeText(text);
-    showToast("链接已复制", "ok");
-    return;
-  } catch {
-    const ta = document.createElement("textarea");
-    ta.value = text;
-    ta.style.position = "fixed";
-    ta.style.opacity = "0";
-    document.body.appendChild(ta);
-    ta.select();
-    try {
-      document.execCommand("copy");
-      showToast("链接已复制", "ok");
-    } catch {
-      showToast("复制失败，请手动选择链接复制", "err");
-    }
-    ta.remove();
-  }
+  copyArea.value = text; copyArea.hidden = false;
+  copyArea.focus(); copyArea.select();
+  var ok = false;
+  try { ok = document.execCommand("copy"); } catch (e) { ok = false; }
+  if (ok) { showToast("链接已复制", "ok"); copyArea.hidden = true; }
+  else showToast("已选中链接，请长按复制", "err");
 }
-
-input.addEventListener("input", () => {
-  clearBtn.hidden = input.value.length === 0;
-});
-input.addEventListener("keydown", (e) => {
-  if (e.key === "Enter") generate();
-});
-clearBtn.addEventListener("click", () => {
-  input.value = "";
-  clearBtn.hidden = true;
-  input.focus();
-});
-goBtn.addEventListener("click", generate);
-testBtn.addEventListener("click", runTest);
-autoPick.addEventListener("change", () => {
-  localStorage.setItem(STORE_AUTOPICK, autoPick.checked ? "1" : "0");
-});
-addBtn.addEventListener("click", () => toggleAddRow(true));
-addCancel.addEventListener("click", () => {
-  addInput.value = "";
-  toggleAddRow(false);
-});
-addConfirm.addEventListener("click", addCustomNode);
-addInput.addEventListener("keydown", (e) => {
-  if (e.key === "Enter") addCustomNode();
-});
-copyBtn.addEventListener("click", copyLink);
-cancelBtn.addEventListener("click", () => stopCountdown("已取消自动跳转"));
-jumpNowBtn.addEventListener("click", () => {
-  if (countdownLink) window.location.href = countdownLink;
-});
-document.querySelectorAll(".chip").forEach((chip) => {
-  chip.addEventListener("click", () => {
-    input.value = chip.dataset.ex;
-    clearBtn.hidden = false;
-    input.focus();
-    input.setSelectionRange(input.value.length, input.value.length);
-  });
-});
-
+input.oninput = function () { clearBtn.hidden = input.value.length === 0; };
+input.onkeydown = function (e) { e = e || window.event; if (e.keyCode === 13) generate(); };
+clearBtn.onclick = function () { input.value = ""; clearBtn.hidden = true; input.focus(); };
+goBtn.onclick = generate;
+testBtn.onclick = function () { runTest(); };
+autoPick.onchange = function () { try { localStorage.setItem(STORE_AUTOPICK, autoPick.checked ? "1" : "0"); } catch (e) {} };
+addBtn.onclick = function () { toggleAddRow(true); };
+addCancel.onclick = function () { addInput.value = ""; toggleAddRow(false); };
+addConfirm.onclick = addCustomNode;
+addInput.onkeydown = function (e) { e = e || window.event; if (e.keyCode === 13) addCustomNode(); };
+copyBtn.onclick = copyLink;
+cancelBtn.onclick = function () { stopCountdown("已取消自动跳转"); };
+jumpNowBtn.onclick = function () { if (countdownLink) window.location.href = countdownLink; };
+themeBtn.onclick = function () {
+  var light = document.body.className.indexOf("light") < 0;
+  document.body.className = light ? "light" : "";
+  try { localStorage.setItem(THEME_KEY, light ? "light" : "dark"); } catch (e) {}
+};
+var chips = document.getElementsByTagName("button"), ci;
+for (ci = 0; ci < chips.length; ci++) {
+  if ((" " + chips[ci].className + " ").indexOf(" chip ") >= 0) (function (chip) {
+    chip.onclick = function () {
+      input.value = chip.getAttribute("data-ex"); clearBtn.hidden = false; input.focus();
+    };
+  })(chips[ci]);
+}
 renderGrid();
-autoPick.checked = localStorage.getItem(STORE_AUTOPICK) !== "0";
-setTimeout(runTest, 350);
+try { autoPick.checked = localStorage.getItem(STORE_AUTOPICK) !== "0"; } catch (e) {}
+setTimeout(function () { runTest(); }, 350);
+})();
